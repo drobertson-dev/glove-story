@@ -355,7 +355,7 @@ const SKINS = { bumbler: bumblerMesh, crab: crabMesh, mouse: mouseMesh, ghost: g
 
 // Critters. Most patrol back and forth between two points; ghosts drift toward you.
 export class Bumblers {
-  constructor(scene, list) {
+  constructor(scene, list, speedMul = 1) {
     this.scene = scene;
     this.items = list.map((e, i) => {
       const type = e.type || 'patrol';
@@ -365,7 +365,7 @@ export class Bumblers {
       const a = new THREE.Vector3(...(e.a || e.home)), b = new THREE.Vector3(...(e.b || e.home));
       return {
         type, skin, mesh, a, b, home: a.clone(), pos: a.clone(), t: i * 0.37, dir: 1, alive: true, pause: 0, squish: 0,
-        vel: new THREE.Vector3(), speed: e.speed || (type === 'ghost' ? 2.1 : 1.6), range: e.range || 7.5,
+        vel: new THREE.Vector3(), speed: (e.speed || (type === 'ghost' ? 2.1 : 1.6)) * speedMul, range: e.range || 7.5,
       };
     });
     this.reset();
@@ -380,9 +380,10 @@ export class Bumblers {
       e.mesh.position.copy(e.pos);
     }
   }
-  // target: where Glover is (ghosts chase him)
-  update(dt, t, target) {
+  // target: where Glover is (ghosts chase him). Critters far from the camera aren't drawn.
+  update(dt, t, target, camPos) {
     for (const e of this.items) {
+      if (e.alive) e.mesh.visible = !camPos || e.pos.distanceToSquared(camPos) < 75 * 75;
       if (!e.alive) {
         if (e.squish > 0) {
           e.squish -= dt * 3;

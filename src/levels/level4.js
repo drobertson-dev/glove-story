@@ -4,7 +4,7 @@
 const tower = (x, y, z, r, depth) => ({ x, y, z, r, mat: 'flags', column: true, depth, taper: 0.9, noDecor: true });
 
 export const LEVEL4 = {
-  id: 'spooky', number: 4, theme: 'spooky', icon: '🏰', color: '#7b4bd6',
+  id: 'spooky', world: 4, act: 1, title: 'Castle Walls', par: 100, theme: 'spooky', icon: '🏰', color: '#7b4bd6',
   name: 'Spooky Spires',
   start: { pos: [0, 0, 5], yaw: Math.PI },
   ball: [0, 0.5, 1.5],

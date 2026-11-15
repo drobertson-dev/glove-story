@@ -24,7 +24,13 @@ const MAX_HEARTS = 3;
 const HOLD_SIDE = -0.85;   // along Glover's local x (the thumb side)
 const HOLD_AHEAD = 0.3;
 const HOLD_LIFT = 0.22;    // off the ground
-const START_LIVES = 5;
+
+// Relaxed forgives mistakes (a fall costs a heart and you carry on from where you
+// stood); Classic plays by the old rules (a fall costs a life, back to the checkpoint).
+export const MODES = {
+  relaxed: { label: 'Relaxed', lives: 5, rescue: true, ledgeAssist: true, enemySpeed: 1 },
+  classic: { label: 'Classic', lives: 3, rescue: false, ledgeAssist: false, enemySpeed: 1.3 },
+};
 
 const _move = new THREE.Vector3();
 const _c = new THREE.Vector3();
@@ -61,7 +67,7 @@ function rotateToward(a, b, maxStep) {
 }
 
 export class Game {
-  constructor({ scene, camera, input, hud, sound, level, ui, theme }) {
+  constructor({ scene, camera, input, hud, sound, level, ui, theme, mode = 'relaxed' }) {
     this.scene = scene;
     this.camera = camera;
     this.input = input;
@@ -70,6 +76,8 @@ export class Game {
     this.L = level;
     this.ui = ui;
     this.theme = theme;
+    this.modeName = MODES[mode] ? mode : 'relaxed';
+    this.mode = MODES[this.modeName];
 
     scene.background = new THREE.Color(theme.fog[0]);
     scene.fog = new THREE.Fog(theme.fog[0], theme.fog[1], theme.fog[2]);
@@ -95,7 +103,7 @@ export class Game {
     this.potions = new Potions(scene, level.potions || []);
     this.checkpoints = new Checkpoints(scene, level.checkpoints || []);
     this.signs = new Signs(scene, level.signs || [], this.T.sign);
-    this.bumblers = new Bumblers(scene, level.enemies || []);
+    this.bumblers = new Bumblers(scene, level.enemies || [], this.mode.enemySpeed);
     this.eShadows = this.bumblers.items.map(() => new BlobShadow(scene, this.T.shadow, 1.0));
     this.portal = new Portal(scene, level.goal, this.T.portal);
 
@@ -122,7 +130,7 @@ export class Game {
     this.wantSlap = false;
     this.levelTime = 0;
     this.acc = 0;
-    this.lives = START_LIVES;
+    this.lives = this.mode.lives;
     this.garibCount = 0;
     this.shake = 0;
     this.msgCool = {};
@@ -135,7 +143,7 @@ export class Game {
   // ---------------------------------------------------------------- lifecycle
   reset(full) {
     if (full) {
-      this.lives = START_LIVES;
+      this.lives = this.mode.lives;
       this.garibCount = 0;
       this.tips = { pickups: 0, releases: 0 };
       this.levelTime = 0;
@@ -144,7 +152,11 @@ export class Game {
       for (const c of this.world.crates) {
         if (!c.alive) { c.alive = true; c.mesh.visible = true; this.physics.add(c.col); }
       }
-      for (const sw of this.world.switches) sw.pressed = false;
+      for (const sw of this.world.switches) {
+        sw.pressed = false;
+        sw.btnMat.color.setHex(sw.color);
+        sw.btnMat.emissive.setHex(sw.glow);
+      }
       for (const gt of this.world.gates) {
         gt.active = false; gt.t = 0;
         gt.col.pos.copy(gt.from); gt.col.vel.set(0, 0, 0);
@@ -192,7 +204,7 @@ export class Game {
   start() {
     this.state = 'playing';
     this.hud.show(true);
-    this.hud.toast('World ' + this.L.number, this.L.name, 2.4);
+    this.hud.toast(`World ${this.L.world} · Act ${this.L.act}`, this.L.title + (this.modeName === 'classic' ? ' · Classic' : ''), 2.6);
   }
 
   // what the GRAB button would do right now, for the floating hint bubble
@@ -292,7 +304,7 @@ export class Game {
       time: `${Math.floor(t / 60)}:${String(t % 60).padStart(2, '0')}`,
       crystal: this.b.form === 'crystal',
       lives: this.lives,
-      id: this.L.id, seconds: t,
+      id: this.L.id, seconds: t, mode: this.modeName,
     };
   }
 
@@ -328,6 +340,10 @@ export class Game {
   rescue(who, title) {
     if (this.state !== 'playing') return;
     const g = this.g;
+    if (!this.mode.rescue) {
+      this.loseLife(title || (who === 'ball' ? 'Ball lost!' : 'Whoops!'), who === 'ball' ? 'Keep it on solid ground' : 'You fell');
+      return;
+    }
     if (who === 'ball' && g.riding) who = 'glover'; // rode it off the edge: bring both back
     g.hearts -= 1;
     if (g.hearts <= 0) { this.loseLife(who === 'ball' ? 'Ball lost!' : 'Whoops!', 'Out of hearts'); return; }
@@ -345,8 +361,8 @@ export class Game {
   finishRescue() {
     const g = this.g, b = this.b;
     this.rescueDone = true;
-    if (this.rescueWho === 'glover') {
-      const carry = g.holding || g.riding;
+    if (this.rescueWho === 'glover' || g.swimming) {
+      const carry = g.holding || g.riding || this.rescueWho === 'ball';
       g.pos.copy(g.safe);
       g.vel.set(0, 0, 0);
       g.yaw = g.safeYaw;
@@ -601,7 +617,7 @@ export class Game {
       }
     }
     // ledge assist: came up just short of a ledge while pushing toward it? climb on
-    if (!g.grounded && hitWall && !g.slamming && g.hurtT <= 0 && g.vel.y < 6) {
+    if (this.mode.ledgeAssist && !g.grounded && hitWall && !g.slamming && g.hurtT <= 0 && g.vel.y < 6) {
       const push = -(_move.x * g.wallN.x + _move.z * g.wallN.z);
       if (push > 0.3) {
         _p.set(g.pos.x - g.wallN.x * 0.45, g.pos.y + 1.3, g.pos.z - g.wallN.z * 0.45);
@@ -671,6 +687,10 @@ export class Game {
       for (const e of this.bumblers.items) {
         if (e.alive && e.pos.distanceTo(g.pos) < 2.4) this.killBumbler(e);
       }
+      for (const sw of this.world.switches) {
+        const d = sw.data;
+        if (sw.slam && !sw.pressed && Math.hypot(g.pos.x - d.x, g.pos.z - d.z) < 1.35 && Math.abs(g.pos.y - d.y) < 1.0) this.pressSwitch(sw);
+      }
       return;
     }
     if (speed > 3) {
@@ -716,14 +736,23 @@ export class Game {
       return;
     }
     g.pos.addScaledVector(g.vel, dt);
-    let hitWall = false;
+    let hitWall = false, floor = null;
     _c.set(g.pos.x, g.pos.y + G_R, g.pos.z);
     this.physics.resolveSphere(_c, G_R, (n, depth, col) => {
       const vn = g.vel.dot(n);
       if (Math.abs(n.y) < 0.5) { hitWall = true; g.wallN.set(n.x, 0, n.z).normalize(); }
+      if (n.y > 0.55) floor = col;
       if (vn < 0) g.vel.addScaledVector(n, -vn);
     });
     g.pos.set(_c.x, _c.y - G_R, _c.z);
+    // wading out up a beach: once your feet are on the bottom near the surface, you walk
+    if (floor && g.pos.y > W.y - 0.2) {
+      g.swimming = false;
+      g.grounded = true;
+      g.groundCol = floor;
+      g.vel.y = 0;
+      return;
+    }
     // swim up to a shore and you climb out
     if (hitWall && -(_move.x * g.wallN.x + _move.z * g.wallN.z) > 0.3) {
       _p.set(g.pos.x - g.wallN.x * 0.45, g.pos.y + 1.9, g.pos.z - g.wallN.z * 0.45);
@@ -1049,6 +1078,7 @@ export class Game {
     this.shake = 0.3;
     buzz([40, 30, 60]);
     const g = this.g;
+    if (!this.mode.rescue) { this.loseLife('Smashed!', 'Crystal can\'t take big drops'); return; }
     g.hearts -= 1;
     if (g.hearts <= 0) { this.loseLife('Smashed!', 'Out of hearts'); return; }
     this.hud.toast('Smashed!', 'Crystal can\'t take big drops. -1 heart', 1.8);
@@ -1062,7 +1092,7 @@ export class Game {
     let any = false;
     for (const c of this.world.crates) {
       if (!c.alive) continue;
-      if (Math.hypot(c.col.pos.x - p.x, c.col.pos.z - p.z) < 1.6) {
+      if (Math.hypot(c.col.pos.x - p.x, c.col.pos.z - p.z) < 2.1) {
         c.alive = false;
         c.mesh.visible = false;
         this.physics.remove(c.col);
@@ -1170,6 +1200,12 @@ export class Game {
     for (const sw of this.world.switches) {
       if (sw.pressed) continue;
       const d = sw.data;
+      if (sw.slam) {
+        if (Math.hypot(g.pos.x - d.x, g.pos.z - d.z) < 1.1 && Math.abs(g.pos.y - d.y) < 0.9 && g.grounded) {
+          this.message('sw-' + d.id, 'Slam button', g.holding ? 'Put the ball down, jump, then SLAP in the air' : 'Jump, then press SLAP in the air', 3);
+        }
+        continue;
+      }
       const onIt = b.state === 'free' && Math.hypot(b.pos.x - d.x, b.pos.z - d.z) < 0.85 && b.pos.y > d.y + 0.4 && b.pos.y < d.y + 1.3;
       if (onIt && Math.hypot(b.vel.x, b.vel.z) < 4) {
         if (d.heavy && b.form !== 'bowling') {
@@ -1185,15 +1221,16 @@ export class Game {
     // checkpoints (only count if the ball came along)
     for (const cp of this.checkpoints.items) {
       if (cp.active) continue;
-      if (Math.hypot(g.pos.x - cp.x, g.pos.z - cp.z) < 2 && Math.abs(g.pos.y - cp.y) < 2.5) {
-        if (b.state !== 'gone' && b.pos.distanceTo(cp.pos) < 5) {
+      // generous reach: walking past a flag with the ball is enough
+      if (Math.hypot(g.pos.x - cp.x, g.pos.z - cp.z) < 3.5 && Math.abs(g.pos.y - cp.y) < 2.5) {
+        if (b.state !== 'gone' && b.pos.distanceTo(cp.pos) < 6) {
           this.checkpoints.activate(cp);
           this.spawnPoint = this.checkpointSpawn(cp, b.form);
           g.hearts = MAX_HEARTS;
           this.sound.play('checkpoint');
           this.hud.toast('Checkpoint!', '', 1.4);
           this.fx.burst(_p.set(cp.x, cp.y + 2, cp.z), 20, { color: [0xff4fa3, 0xffd23f, 0xffffff], size: 0.1, life: 0.8, speed: 4, up: 3 });
-        } else {
+        } else if (Math.hypot(g.pos.x - cp.x, g.pos.z - cp.z) < 1.6) {
           this.message('cp', 'Bring the ball!', 'Checkpoints need your ball nearby', 3);
         }
       }
@@ -1228,6 +1265,7 @@ export class Game {
     sw.btnMat.emissive.setHex(0x0a5a1a);
     for (const gt of this.world.gates) if (gt.data.trigger === sw.data.id) gt.active = true;
     this.sound.play(sw.data.heavy ? 'bell' : 'switch');
+    sw.anim = sw.slam ? 1.6 : sw.anim; // slam buttons squash flat
     setTimeout(() => this.sound.play('rumble'), 250);
     this.shake = Math.max(this.shake, 0.3);
     this.hud.toast(sw.data.msg || 'Click!', sw.data.sub || '', 2.2);
@@ -1330,7 +1368,7 @@ export class Game {
     // shadows
     this.gShadow.update(this.physics, g.pos, !g.swimming && (this.model.root.visible || this.state !== 'playing'));
     this.bShadow.update(this.physics, _p.set(b.pos.x, b.pos.y - BALL_R, b.pos.z), this.ballVis.root.visible && b.state !== 'won');
-    this.bumblers.items.forEach((e, i) => this.eShadows[i].update(this.physics, e.pos, e.alive));
+    this.bumblers.items.forEach((e, i) => this.eShadows[i].update(this.physics, e.pos, e.alive && e.mesh.visible));
 
     // world + props
     updateWorld(this.world, dt, t);
@@ -1338,8 +1376,17 @@ export class Game {
     this.potions.update(dt, t);
     this.checkpoints.update(dt, t);
     this.signs.update(dt, t, this.camera.position);
-    if (this.state === 'playing' || this.state === 'title') this.bumblers.update(dt, t, this.state === 'playing' ? g.pos : null);
-    else this.bumblers.update(0, t, null);
+    const cam = this.camera.position;
+    if (this.state === 'playing' || this.state === 'title') this.bumblers.update(dt, t, this.state === 'playing' ? g.pos : null, cam);
+    else this.bumblers.update(0, t, null, cam);
+    // small props far from the camera aren't worth drawing
+    this.cullT = (this.cullT || 0) - dt;
+    if (this.cullT <= 0) {
+      this.cullT = 0.3;
+      for (const list of [this.potions.items, this.checkpoints.items, this.signs.items]) {
+        for (const it of list) it.group.visible = it.group.position.distanceToSquared(cam) < 85 * 85;
+      }
+    }
     this.portal.update(dt, t);
     this.fx.update(dt);
 
@@ -1363,7 +1410,7 @@ export class Game {
 
       // until the ball has been picked up once, spell out the goal; after that, nearest sign
       const mode = this.input.labelMode();
-      if (this.tips.pickups === 0 && this.state === 'playing' && this.L.number === 1) {
+      if (this.tips.pickups === 0 && this.state === 'playing' && this.L.id === 'isles') {
         this.hud.showSign(formatControls('<b>Goal:</b> carry your <b>ball</b> to the <b>portal</b> at the end of the level! Walk up to it and press {GRAB} to pick it up.', mode));
       } else {
         let sign = null, best = 2.8;

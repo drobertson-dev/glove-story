@@ -8,7 +8,7 @@ const gondola = (phase) => ({
 });
 
 export const LEVEL3 = {
-  id: 'carnival', number: 3, theme: 'carnival', icon: '🎪', color: '#e8394f',
+  id: 'carnival', world: 3, act: 1, title: 'The Fairground', par: 130, theme: 'carnival', icon: '🎪', color: '#e8394f',
   name: 'Carnival Chaos',
   start: { pos: [0, 0, 5], yaw: Math.PI },
   ball: [0, 0.5, 1.5],

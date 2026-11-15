@@ -4,7 +4,7 @@ const W = 0, FLOOR = -7;
 const isl = (x, y, z, r, extra = {}) => ({ x, y, z, r, column: true, depth: y - FLOOR - 0.5, taper: 0.95, ...extra });
 
 export const LEVEL2 = {
-  id: 'lagoon', number: 2, theme: 'lagoon', icon: '🏝️', color: '#2fb8d8',
+  id: 'lagoon', world: 2, act: 1, title: 'Crab Cove', par: 120, theme: 'lagoon', icon: '🏝️', color: '#2fb8d8',
   name: 'Splash Lagoon',
   start: { pos: [0, 0.6, 5], yaw: Math.PI },
   ball: [0, 1.1, 1.5],

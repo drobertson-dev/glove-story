@@ -6,21 +6,28 @@ A little 3D glove-and-ball platformer that runs in a web browser (phones include
 
 **The goal:** pick up your ball and carry it to the portal at the end of the level.
 
-You play a magic glove guiding a ball through four worlds. Along the way you:
+You play a magic glove guiding a ball through four worlds of two acts each. Along the way you:
 
 - dribble, throw and slap the ball
 - ride on top of it
 - change it into rubber or bowling ball form with potions
 - pick up the garibs (the gold collectibles)
 
-| World | What's new |
-|---|---|
-| 1. Sunny Isles | the basics: carrying, throwing, bounce pads, riding the ball, crates |
-| 2. Splash Lagoon | swimming, a rubber ball that floats (paddle it across the sea), ball switches that raise bridges, crabs |
-| 3. Carnival Chaos | conveyor belts, pinball bumpers, a ferris wheel, a strongman bell only a bowling ball can ring, crumbling platforms |
-| 4. Spooky Spires | ghosts that chase you, a lift, pop-up spike traps, crumbling floors, a portcullis |
+| World | Act 1 (short, teaches the tricks) | Act 2 (longer, combines them) |
+|---|---|---|
+| 1. Sunny Isles | **Meadow Trail**: carrying, throwing, bounce pads, riding the ball, crates | **Twin Locks**: a gate with two switches, a super-bounce cliff, moving platforms |
+| 2. Splash Lagoon | **Crab Cove**: swimming, a floating rubber ball, a ball switch | **The Sea Fort**: swim ahead to open the sea gate, crates, a reef run |
+| 3. Carnival Chaos | **The Fairground**: belts, bumpers, a ferris wheel, the strongman bell | **The Midway**: sideways belts, a carousel, a bowling-ball fetch, a sky walk |
+| 4. Spooky Spires | **Castle Walls**: ghosts, a lift, spike traps, crumbling floors | **Haunted Tower**: send the ball up a spiked lift while you climb |
 
-Each world unlocks the next, and progress is saved on the device. Falling off or losing the ball costs a heart, not a life.
+**Medals.** Every level has four: finish it, collect all the garibs, deliver a crystal ball, and beat the par time. The world map shows them with your best time.
+
+**Difficulty.** Pick it on the world map.
+
+- *Relaxed*: 5 lives, and falling off (or losing the ball) only costs a heart.
+- *Classic*: 3 lives, a fall costs a life and sends you back to the checkpoint, enemies are faster and there's no ledge help. Clearing a level this way earns a crown.
+
+Beating Act 1 of a world opens its Act 2 and the next world. Progress is saved on the device.
 
 ## Controls
 
@@ -30,7 +37,7 @@ Each world unlocks the next, and progress is saved on the device. Falling off or
 | Camera | drag on the right side | Q / E or drag the mouse | right stick |
 | Jump (tap twice to double jump) | JUMP | Space | A |
 | Grab / put down / throw | GRAB | Z or J | X |
-| Slap (in the air: slam) | SLAP | X or K | B |
+| Slap (in the air: slam, which also presses blue slam buttons) | SLAP | X or K | B |
 | Pause | ❚❚ | Esc | Start |
 
 What GRAB does while you're holding the ball:
@@ -78,6 +85,6 @@ On a phone, use **Share → Add to Home Screen**. The game then launches full-sc
 - `src/audio.js`: all sound effects and music, synthesised live (no audio files)
 - `src/input.js`: touch joystick and buttons, keyboard and gamepad
 
-Open `?debug` (for example `http://localhost:5173/?debug&unlock`) to load a test harness in the console. `T.level(n)` loads a world (0-3), and `T.autoplay()` plays through the current world by itself. `&unlock` unlocks every world on the map.
+Open `?debug` (for example `http://localhost:5173/?debug&unlock`) to load a test harness in the console. `T.level(n)` loads a level (0-7, in play order), and `T.autoplay()` plays through the current level by itself. `&unlock` unlocks every level on the map.
 
 All art, sound and music are original, made from code. Nothing is taken from the original game.

@@ -27,6 +27,18 @@ function tiledBox(w, h, d, topTile, sideTile) {
   return geo;
 }
 
+// Regroup a box so it needs three materials [sides, top, bottom] (three draw calls, not six).
+function threeGroupBox(geo) {
+  const idx = geo.index.array;
+  const face = (i) => Array.from(idx.slice(i * 6, i * 6 + 6));   // +x, -x, +y, -y, +z, -z
+  geo.setIndex([...face(0), ...face(1), ...face(4), ...face(5), ...face(2), ...face(3)]);
+  geo.clearGroups();
+  geo.addGroup(0, 24, 0);
+  geo.addGroup(24, 6, 1);
+  geo.addGroup(30, 6, 2);
+  return geo;
+}
+
 // Deterministic jitter keyed on position, so duplicated seam vertices move together.
 function hash3(x, y, z) {
   const s = Math.sin(x * 12.9898 + y * 78.233 + z * 37.719) * 43758.5453;
@@ -87,7 +99,7 @@ export function buildWorld(scene, physics, T, L, theme) {
       return g;
     }
     const slabH = Math.min(0.5, h);
-    const slab = new THREE.Mesh(tiledBox(w, slabH, d, 2, 0.5), [S.side, S.side, S.top, S.body, S.side, S.side]);
+    const slab = new THREE.Mesh(threeGroupBox(tiledBox(w, slabH, d, 2, 0.5)), [S.side, S.top, S.body]);
     slab.position.y = -slabH / 2;
     g.add(slab);
     if (h > slabH) {
@@ -185,7 +197,7 @@ export function buildWorld(scene, physics, T, L, theme) {
     const center = p0.clone().add(p1).multiplyScalar(0.5).addScaledVector(Y, -th / 2);
     const S = SURF[rp.mat || 'stone'];
     const sideM = S.all || mats.stone, topM = S.all || S.top;
-    const m = new THREE.Mesh(tiledBox(rp.w, th, len, 2, 0.8), [sideM, sideM, topM, mats.rock, sideM, sideM]);
+    const m = new THREE.Mesh(threeGroupBox(tiledBox(rp.w, th, len, 2, 0.8)), [sideM, topM, mats.rock]);
     m.position.copy(center);
     m.quaternion.copy(quat);
     level.add(m);
@@ -224,8 +236,9 @@ export function buildWorld(scene, physics, T, L, theme) {
     const base = new THREE.Vector3(mv.x, mv.y - mv.h / 2, mv.z);
     g.position.set(mv.x, mv.y, mv.z);
     level.add(g);
-    const col = physics.add(new BoxCollider({ pos: base.clone(), size: [mv.w, mv.h, mv.d], mat: mv.mat || 'metal' }));
+    const col = physics.add(new BoxCollider({ pos: base.clone(), size: [mv.w, mv.h, mv.d], mat: mv.mat || 'metal', hurt: !!mv.hurt }));
     col.isMover = true;
+    if (mv.hurt) addThistles(g, mv.w, mv.d, mats.spike);
     out.movers.push({ data: mv, mesh: g, col, base, axis: new THREE.Vector3(...(mv.axis || [0, 0, 1])), top: mv.h / 2 });
   }
 
@@ -268,11 +281,11 @@ export function buildWorld(scene, physics, T, L, theme) {
     const tex = T.belt.clone();
     tex.needsUpdate = true;
     const along = Math.abs(c.belt[1]) >= Math.abs(c.belt[0]);
-    // chevrons are drawn pointing -z; flip them for belts that run toward +z
-    tex.rotation = along ? (c.belt[1] > 0 ? Math.PI : 0) : Math.PI / 2;
+    // chevrons are drawn pointing -z; turn them to point the way the belt runs
+    tex.rotation = along ? (c.belt[1] > 0 ? Math.PI : 0) : (c.belt[0] > 0 ? -Math.PI / 2 : Math.PI / 2);
     tex.center.set(0.5, 0.5);
     const topMat = new THREE.MeshLambertMaterial({ map: tex });
-    const m = new THREE.Mesh(tiledBox(c.w, c.h, c.d, 1, 1), [mats.dark, mats.dark, topMat, mats.dark, mats.dark, mats.dark]);
+    const m = new THREE.Mesh(threeGroupBox(tiledBox(c.w, c.h, c.d, 1, 1)), [mats.dark, topMat, mats.dark]);
     m.position.set(c.x, c.y - c.h / 2, c.z);
     level.add(m);
     // little rollers at each end
@@ -288,7 +301,7 @@ export function buildWorld(scene, physics, T, L, theme) {
     const col = physics.add(new BoxCollider({ pos: new THREE.Vector3(c.x, c.y - c.h / 2, c.z), size: [c.w, c.h, c.d], mat: 'belt' }));
     col.belt = new THREE.Vector3(c.belt[0], 0, c.belt[1]);
     // scroll so the chevrons travel with the belt (texture v runs toward the arrow tips)
-    out.belts.push({ tex, du: along ? 0 : -Math.abs(c.belt[0]), dv: along ? -Math.abs(c.belt[1]) : 0 });
+    out.belts.push({ tex, du: 0, dv: -Math.hypot(c.belt[0], c.belt[1]) });
   }
 
   // ---------- pinball bumpers ----------
@@ -363,18 +376,33 @@ export function buildWorld(scene, physics, T, L, theme) {
 
   // ---------- ball switches and the gates/bridges they move ----------
   for (const sw of L.switches || []) {
+    const slam = sw.type === 'slam';
     const g = new THREE.Group();
     g.position.set(sw.x, sw.y, sw.z);
-    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.16, 20), sw.heavy ? mats.dark : flat(0x6f6a80));
+    const color = slam ? 0x3d8bff : sw.heavy ? 0x8a4dff : 0xff4d6d;
+    const glow = slam ? 0x10306a : sw.heavy ? 0x3a1080 : 0x701020;
+    const base = new THREE.Mesh(new THREE.CylinderGeometry(1.0, 1.1, 0.16, 20), sw.heavy || slam ? mats.dark : flat(0x6f6a80));
     base.position.y = 0.04;
-    const btnMat = new THREE.MeshLambertMaterial({ color: sw.heavy ? 0x8a4dff : 0xff4d6d, emissive: sw.heavy ? 0x3a1080 : 0x701020 });
-    const button = new THREE.Mesh(new THREE.CylinderGeometry(0.72, 0.78, 0.18, 20), btnMat);
-    button.position.y = 0.16;
-    // a little target ring so it reads as "put the ball here"
-    const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 4, 20), mats.gold);
-    ring.rotation.x = Math.PI / 2;
-    ring.position.y = 0.26;
-    g.add(base, button, ring);
+    const btnMat = new THREE.MeshLambertMaterial({ color, emissive: glow });
+    const button = new THREE.Mesh(new THREE.CylinderGeometry(slam ? 0.86 : 0.72, slam ? 0.9 : 0.78, slam ? 0.3 : 0.18, 20), btnMat);
+    button.position.y = slam ? 0.22 : 0.16;
+    g.add(base, button);
+    if (slam) {
+      // a big down-arrow on top says "pound me"
+      const arrow = new THREE.Shape();
+      arrow.moveTo(-0.16, 0.42); arrow.lineTo(0.16, 0.42); arrow.lineTo(0.16, 0); arrow.lineTo(0.4, 0);
+      arrow.lineTo(0, -0.46); arrow.lineTo(-0.4, 0); arrow.lineTo(-0.16, 0); arrow.closePath();
+      const mark = new THREE.Mesh(new THREE.ShapeGeometry(arrow), new THREE.MeshBasicMaterial({ color: 0xffffff }));
+      mark.rotation.x = -Math.PI / 2;
+      mark.position.y = 0.155;
+      button.add(mark);
+    } else {
+      // a little target ring so it reads as "put the ball here"
+      const ring = new THREE.Mesh(new THREE.TorusGeometry(0.5, 0.05, 4, 20), mats.gold);
+      ring.rotation.x = Math.PI / 2;
+      ring.position.y = 0.26;
+      g.add(ring);
+    }
     if (sw.heavy) {
       // strongman tower with a bell on top
       const tower = new THREE.Mesh(new THREE.BoxGeometry(0.35, 5, 0.25), mats.stripes);
@@ -388,7 +416,7 @@ export function buildWorld(scene, physics, T, L, theme) {
     }
     level.add(g);
     const col = physics.add(new CylCollider({ pos: new THREE.Vector3(sw.x, sw.y + 0.25 - 0.15, sw.z), radius: 0.95, height: 0.3, mat: 'switch' }));
-    out.switches.push({ data: sw, col, group: g, button, btnMat, pressed: false, anim: 0 });
+    out.switches.push({ data: sw, col, group: g, button, btnMat, pressed: false, anim: 0, slam, color, glow, restY: button.position.y });
   }
   for (const gt of L.gates || []) {
     const mesh = gt.mat === 'bars'
@@ -460,14 +488,15 @@ export function buildWorld(scene, physics, T, L, theme) {
         transformed.y += sin(wp.x * 0.35 + uTime * 1.3) * 0.09 + cos(wp.z * 0.28 + uTime * 1.05) * 0.09;`,
       );
     };
+    const cz = (L.start.pos[2] + L.goal.z) / 2;
     const water = new THREE.Mesh(geo, mat);
-    water.position.y = L.water.y;
+    water.position.set(0, L.water.y, cz);
     water.renderOrder = 3;
     level.add(water);
     const bed = new THREE.Mesh(new THREE.PlaneGeometry(520, 520), lambert(T.seabed));
     T.seabed.repeat.set(130, 130);
     bed.rotation.x = -Math.PI / 2;
-    bed.position.y = L.water.floor;
+    bed.position.set(0, L.water.floor, cz);
     level.add(bed);
     out.water = { y: L.water.y, mesh: water, uniforms };
   }
@@ -916,7 +945,7 @@ export function updateWorld(world, dt, time) {
   for (const sw of world.switches) {
     const target = sw.pressed ? 1 : 0;
     sw.anim += (target - sw.anim) * Math.min(1, dt * 8);
-    sw.button.position.y = 0.16 - sw.anim * 0.12;
+    sw.button.position.y = sw.restY - sw.anim * (sw.slam ? 0.2 : 0.12);
     const puck = sw.group.userData.puck;
     if (puck) puck.position.y = 0.5 + Math.sin(Math.min(1, sw.anim) * Math.PI / 2) * 4.3;
   }
