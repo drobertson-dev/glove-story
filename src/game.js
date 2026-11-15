@@ -716,6 +716,21 @@ export class Game {
     }
   }
 
+  // Past the edge of the map a current carries swimmers (and a floating ball) back.
+  // It gets stronger the further out you are, so you stall rather than hit a wall.
+  seaCurrent(pos, dt) {
+    const B = this.world.water.bounds;
+    const dx = pos.x < B.minX ? B.minX - pos.x : pos.x > B.maxX ? B.maxX - pos.x : 0;
+    const dz = pos.z < B.minZ ? B.minZ - pos.z : pos.z > B.maxZ ? B.maxZ - pos.z : 0;
+    if (!dx && !dz) return false;
+    const over = Math.hypot(dx, dz);
+    const k = Math.min(1, over / 3) * 7 * dt;
+    pos.x += (dx / over) * k;
+    pos.z += (dz / over) * k;
+    this.message('current', 'Strong current!', 'The sea carries you back', 4);
+    return true;
+  }
+
   stepSwim(dt, mag) {
     const g = this.g, W = this.world.water;
     const targetY = W.y - 0.62 + Math.sin(this.time * 3) * 0.04;
@@ -736,6 +751,7 @@ export class Game {
       return;
     }
     g.pos.addScaledVector(g.vel, dt);
+    this.seaCurrent(g.pos, dt);
     let hitWall = false, floor = null;
     _c.set(g.pos.x, g.pos.y + G_R, g.pos.z);
     this.physics.resolveSphere(_c, G_R, (n, depth, col) => {
@@ -854,6 +870,7 @@ export class Game {
   // ---------------------------------------------------------------- ball
   stepBall(dt) {
     const b = this.b, f = FORMS[b.form];
+    let floating = false;
     b.vel.y -= f.gravity * dt;
 
     // water: rubber floats, everything else sinks
@@ -871,7 +888,8 @@ export class Game {
         b.vel.y *= Math.exp(-3 * dt);
         const drag = Math.exp(-(this.g.riding ? 0.5 : 2.2) * dt);
         b.vel.x *= drag; b.vel.z *= drag;
-        b.omega.multiplyScalar(0.98);
+        this.seaCurrent(b.pos, dt);
+        floating = true;
       } else {
         b.vel.y = Math.max(b.vel.y, -2.2);
         b.vel.x *= Math.exp(-2.5 * dt); b.vel.z *= Math.exp(-2.5 * dt);
@@ -934,6 +952,12 @@ export class Game {
       _rel.set(b.vel.x - surf.x, b.vel.y - surf.y, b.vel.z - surf.z);
       b.omega.crossVectors(b.groundN, _rel).divideScalar(BALL_R);
       if (col.crumble && col.crumble.state === 'idle') this.startCrumble(col.crumble);
+    } else if (floating) {
+      // paddling: the ball rolls through the water the way it's travelling
+      b.airT = 0;
+      _rel.set(b.vel.x, 0, b.vel.z);
+      _t.crossVectors(UP, _rel).divideScalar(BALL_R);
+      b.omega.lerp(_t, Math.min(1, dt * 8));
     } else {
       b.airT += dt;
       b.omega.multiplyScalar(1 - dt * 0.3);

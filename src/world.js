@@ -111,7 +111,14 @@ export function buildWorld(scene, physics, T, L, theme) {
   }
 
   // ---------- islands ----------
-  for (const isl of L.islands || []) {
+  // In a sea level you can swim anywhere, so the background islands are built as real
+  // ones (solid, down to the seabed) rather than hollow decoration.
+  const seaScenery = L.water ? (L.scenery || []).filter((sc) => sc.type !== 'tower') : [];
+  const islands = [
+    ...(L.islands || []),
+    ...seaScenery.map((sc) => ({ x: sc.x, y: sc.y, z: sc.z, r: sc.r, column: true, depth: sc.y - L.water.floor - 0.5, taper: 0.95 })),
+  ];
+  for (const isl of islands) {
     const { x, y, z, r } = isl;
     const S = SURF[isl.mat || 'grass'];
     const segs = Math.max(10, Math.min(28, Math.round(r * 3.5)));
@@ -498,7 +505,17 @@ export function buildWorld(scene, physics, T, L, theme) {
     bed.rotation.x = -Math.PI / 2;
     bed.position.set(0, L.water.floor, cz);
     level.add(bed);
-    out.water = { y: L.water.y, mesh: water, uniforms };
+    const b = { minX: Infinity, maxX: -Infinity, minZ: Infinity, maxZ: -Infinity };
+    const grow = (x, z, rx, rz = rx) => {
+      b.minX = Math.min(b.minX, x - rx); b.maxX = Math.max(b.maxX, x + rx);
+      b.minZ = Math.min(b.minZ, z - rz); b.maxZ = Math.max(b.maxZ, z + rz);
+    };
+    for (const i of islands) grow(i.x, i.z, i.r);
+    for (const bx of L.boxes || []) grow(bx.x, bx.z, bx.w / 2, bx.d / 2);
+    grow(L.start.pos[0], L.start.pos[2], 0);
+    grow(L.goal.x, L.goal.z, 0);
+    const M = 14;
+    out.water = { y: L.water.y, mesh: water, uniforms, bounds: { minX: b.minX - M, maxX: b.maxX + M, minZ: b.minZ - M, maxZ: b.maxZ + M } };
   }
 
   // ---------- trees ----------
@@ -512,6 +529,7 @@ export function buildWorld(scene, physics, T, L, theme) {
 
   // ---------- distant scenery ----------
   for (const s of L.scenery || []) {
+    if (seaScenery.includes(s)) continue;   // already built as a real island
     const g = new THREE.Group();
     g.position.set(s.x, s.y, s.z);
     if (s.type === 'tower') {
@@ -612,7 +630,7 @@ function barsTex(T, gt) {
 // ---------------------------------------------------------------- trees
 function buildTrees(level, physics, L, theme, mats) {
   const list = [...(L.trees || [])];
-  for (const s of L.scenery || []) if (s.type !== 'tower') list.push([s.x + s.r * 0.3, s.y, s.z, s.r * 0.3, true]);
+  for (const s of L.scenery || []) if (s.type !== 'tower') list.push([s.x + s.r * 0.3, s.y, s.z, s.r * 0.3, !L.water]);
   if (!list.length) return;
   const style = theme.trees;
   // each style is a set of (geometry, material) parts in tree-local space, scale 1
